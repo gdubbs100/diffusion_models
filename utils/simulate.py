@@ -31,7 +31,10 @@ class Simulator(ABC):
         ...
 
     @abstractmethod
-    def simulate(self):
+    def simulate(self, X0: Tensor, model: Module, num_steps: int | None = None) -> Tensor:
+        """Run the reverse process and return the whole trajectory (frames, N, dims).
+        num_steps defaults to whatever the simulator was built with; pass it only to
+        override, and note DDPM ties it to the schedule length T."""
         ...
 
 
@@ -44,20 +47,22 @@ class NoiseModelSimulator(Simulator):
 
     def __init__(
             self,
-            velocity_fn: Callable[[Tensor, Tensor, Tensor], Tensor] = noise_to_velocity
+            velocity_fn: Callable[[Tensor, Tensor, Tensor], Tensor] = noise_to_velocity,
+            num_steps: int = 100,
         ):
         self.velocity_fn = velocity_fn
+        self.num_steps = num_steps
 
     @classmethod
-    def from_args(cls, args, noise_scheduler: NoiseScheduler) -> "NoiseModelSimulator":
-        return cls()
+    def from_args(cls, args, noise_scheduler: NoiseScheduler | None) -> "NoiseModelSimulator":
+        # the Euler step count is a free knob here, so it comes straight from the CLI
+        return cls(num_steps=args.sim_steps)
 
     @torch.no_grad()
     def simulate(
-            self, 
+            self,
             X0: Tensor,
             model: Module,
-            num_steps: int,
             t_start: float = 0.05,
     ) -> Tensor:
         """
@@ -65,10 +70,10 @@ class NoiseModelSimulator(Simulator):
         trajectory, shape (num_steps + 1, N, dims), so it can be animated.
         """
         t = torch.tensor([t_start]).expand(X0.size(0), X0.size(1), 1)
-        h = torch.tensor([(1.0 - t_start) / num_steps])
+        h = torch.tensor([(1.0 - t_start) / self.num_steps])
         Xt = X0.clone()
         trajectory = [Xt.clone()]
-        for _ in range(num_steps):
+        for _ in range(self.num_steps):
             Xt = Xt + h * self.velocity_fn(model(Xt, t), Xt, t)
             t = t + h
             trajectory.append(Xt.clone())
@@ -94,15 +99,16 @@ class DDPMSimulator(Simulator):
             self,
             X0: Tensor,
             model: Module,
-            num_steps: int, # TODO: I think this should match noise_schedule.T
         ) -> Tensor:
+        # DDPM takes exactly one reverse step per schedule entry, so T is the source of truth. 
+        num_steps = self.noise_schedule.T
         Xt = X0.clone()
         t = torch.tensor([self.noise_schedule.beta_min]).expand(X0.size(0), X0.size(1), 1)
         # step t by 1/T so the schedule index walks one place per iteration, T-1 (most
         # noise) down to 0 (data). This is the reverse-diffusion time step, not the beta step.
         h = 1 / self.noise_schedule.T
         trajectory = [Xt.clone()]
-
+        
         for _ in range(num_steps):
 
             z = torch.randn_like(Xt)
