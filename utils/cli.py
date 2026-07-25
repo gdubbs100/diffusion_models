@@ -1,21 +1,26 @@
 import argparse
+import json
 from dataclasses import dataclass
+from pathlib import Path
 
 from utils.model_training import Trainer, NoisePredictionTrainer
-from utils.simulate import ToVelocity, noise_to_velocity
+from utils.simulate import Simulator, NoiseModelSimulator, DDPMSimulator
+from utils.noise_scheduler import NoiseScheduler, LinearNoiseScheduler, DDPMNoiseScheduler
 
 @dataclass
 class ModelSpec:
     """Everything that makes a model type its own thing: how it's trained, and how
-    its predictions are turned into a velocity for sampling."""
+    its predictions are simulated."""
     trainer: type[Trainer]
-    to_velocity: ToVelocity
+    simulator: type[Simulator]
+    noise_scheduler: type[NoiseScheduler]
 
 ## The single place model types live. Add a new one here (after writing its Trainer
 ## in utils/model_training.py and its to_velocity in utils/simulate.py) and it shows
 ## up as a --model choice automatically.
 MODEL_REGISTRY: dict[str, ModelSpec] = {
-    "noise": ModelSpec(NoisePredictionTrainer, noise_to_velocity),
+    "noise": ModelSpec(NoisePredictionTrainer, NoiseModelSimulator, LinearNoiseScheduler),
+    "ddpm": ModelSpec(NoisePredictionTrainer , DDPMSimulator, DDPMNoiseScheduler)
     ## "velocity": ModelSpec(VelocityTrainer, velocity_to_velocity),
     ## "sample":   ModelSpec(SamplePredictionTrainer, sample_to_velocity),
     ## "score":    ModelSpec(ScoreTrainer, score_to_velocity),  # see notes in those two files
@@ -37,7 +42,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--lr", type=float, default=1e-3)
 
     ## sampling / video
-    p.add_argument("--sim-steps", type=int, default=100, help="Euler steps when sampling")
+    p.add_argument("--sim-steps", type=int, default=100,
+                   help="number of simulation steps; for DDPM this is also the noise-schedule length T")
     p.add_argument("--sim-particles", type=int, default=400, help="points in the simulated cloud")
 
     ## logging
@@ -45,3 +51,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--seed", type=int, default=0)
 
     return p.parse_args(argv)
+
+def log_args(args: argparse.Namespace, log_dir: str | Path, filename: str = "args.json") -> Path:
+    """Write the parsed argparse arguments to a JSON file in the given log folder."""
+    log_dir = Path(log_dir)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    path = log_dir / filename
+    with open(path, "w") as f:
+        json.dump(vars(args), f, indent=2)
+    return path
