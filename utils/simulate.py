@@ -32,9 +32,7 @@ class Simulator(ABC):
 
     @abstractmethod
     def simulate(self, X0: Tensor, model: Module) -> Tensor:
-        """Run the reverse process and return the whole trajectory (frames, N, dims).
-        num_steps defaults to whatever the simulator was built with; pass it only to
-        override, and note DDPM ties it to the schedule length T."""
+        """Run the reverse process and return the whole trajectory (frames, N, dims)."""
         ...
 
 
