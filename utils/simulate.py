@@ -31,7 +31,7 @@ class Simulator(ABC):
         ...
 
     @abstractmethod
-    def simulate(self, X0: Tensor, model: Module, num_steps: int | None = None) -> Tensor:
+    def simulate(self, X0: Tensor, model: Module) -> Tensor:
         """Run the reverse process and return the whole trajectory (frames, N, dims).
         num_steps defaults to whatever the simulator was built with; pass it only to
         override, and note DDPM ties it to the schedule length T."""
@@ -83,16 +83,14 @@ class DDPMSimulator(Simulator):
 
     def __init__(
             self, 
-            diffusion_coefficient: float, 
             noise_schedule: DDPMNoiseScheduler
         ):
 
-        self.diffusion_coefficient = diffusion_coefficient
         self.noise_schedule = noise_schedule
 
     @classmethod
     def from_args(cls, args, noise_scheduler: NoiseScheduler) -> "DDPMSimulator":
-        return cls(diffusion_coefficient=args.diffusion_coef, noise_schedule=noise_scheduler)
+        return cls(noise_schedule=noise_scheduler)
 
     @torch.no_grad()
     def simulate(
@@ -101,19 +99,30 @@ class DDPMSimulator(Simulator):
             model: Module,
         ) -> Tensor:
         # DDPM takes exactly one reverse step per schedule entry, so T is the source of truth. 
-        num_steps = self.noise_schedule.T
+        T = self.noise_schedule.T
         Xt = X0.clone()
-        t = torch.tensor([self.noise_schedule.beta_min]).expand(X0.size(0), X0.size(1), 1)
-        # step t by 1/T so the schedule index walks one place per iteration, T-1 (most
-        # noise) down to 0 (data). This is the reverse-diffusion time step, not the beta step.
-        h = 1 / self.noise_schedule.T
         trajectory = [Xt.clone()]
         
-        for _ in range(num_steps):
+        for idx in range(T - 1, -1, -1):
+            # final iter has 0 noise injection
+            z = torch.zeros_like(Xt) if idx == 0 else torch.randn_like(Xt)
 
-            z = torch.randn_like(Xt)
-            drift_weight, noise_model_weight = self.noise_schedule.calc_simulation_weights(t)
-            Xt = drift_weight * (Xt - noise_model_weight * model(Xt, t)) + z * self.diffusion_coefficient
-            t = t + h
+            # match index i to t
+            t = torch.full((Xt.size(0), Xt.size(1), 1), self.noise_schedule.index_to_t(idx))
+            (
+                drift_weight, 
+                noise_model_weight, 
+                diffusion_weight
+            ) = self.calc_simulation_weights(idx)
+            Xt = drift_weight * (Xt - noise_model_weight * model(Xt, t)) + diffusion_weight * z
+
             trajectory.append(Xt.clone())
         return torch.stack(trajectory)
+    
+    def calc_simulation_weights(self, idx: int) -> Tensor:
+        beta = self.noise_schedule.beta[idx]
+        alpha_bar = self.noise_schedule.alpha_bar[idx]
+        drift_weight = (1 / torch.sqrt(1 - beta))
+        noise_model_weight = (beta / (torch.sqrt(1 - alpha_bar)))
+        diffusion_weight = torch.sqrt(beta)
+        return drift_weight, noise_model_weight, diffusion_weight

@@ -51,7 +51,7 @@ def main():
     model.eval()
     X0 = dist.MultivariateNormal(torch.zeros(2), torch.eye(2)).sample((1, args.sim_particles))
     simulator = spec.simulator.from_args(args=args, noise_scheduler=noise_schedule)
-    trajectory = simulator.simulate(X0, model, num_steps=args.sim_steps)
+    trajectory = simulator.simulate(X0, model)
     save_simulation_gif(trajectory.squeeze(1), str(run_dir / "simulation.gif"))  # drop the single-cloud batch dim
 
     print(f"Done. Wrote loss.png, model.pt and simulation.gif to {run_dir}")

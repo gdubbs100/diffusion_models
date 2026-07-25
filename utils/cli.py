@@ -29,14 +29,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
     p.add_argument("--model", choices=list(MODEL_REGISTRY), default="noise",
                    help="which diffusion parameterisation to train")
-    
-    ## DDPM noise schedule args
-    p.add_argument("--beta_min", type=float, default=1.0e-4, help="min value of DDPM noise schedule")
-    p.add_argument("--beta_max", type=float, default=0.02, help="max value of DDPM noise schedule")
-    p.add_argument("--T", type=int, default = 100, help="length of DDPM noise schedule")
-
-    ## DDPM simulation args
-    p.add_argument("--diffusion_coef", type=float, default=1.0, help="diffusion coefficient for DDPM simulation")
 
     ## data
     p.add_argument("--num-samples", type=int, default=256 * 4, help="number of point clouds")
@@ -48,7 +40,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--lr", type=float, default=1e-3)
 
     ## sampling / video
-    p.add_argument("--sim-steps", type=int, default=100, help="Euler steps when sampling")
+    p.add_argument("--sim-steps", type=int, default=100,
+                   help="number of simulation steps; for DDPM this is also the noise-schedule length T")
     p.add_argument("--sim-particles", type=int, default=400, help="points in the simulated cloud")
 
     ## logging
