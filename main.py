@@ -7,7 +7,7 @@ import torch.distributions as dist
 from torch.utils.data import DataLoader
 from torch.optim import Adam
 
-from utils.cli import parse_args, MODEL_REGISTRY
+from utils.cli import parse_args, log_args, MODEL_REGISTRY
 from utils.networks import Net
 from utils.training_utils import DiffusionDataset, generate_circle_sample
 from utils.viz import save_loss_plot, save_simulation_gif
@@ -44,6 +44,7 @@ def main():
     run_dir = Path(args.out_dir) / f"{args.model}-{datetime.now():%Y%m%d-%H%M%S}"
     run_dir.mkdir(parents=True, exist_ok=True)
 
+    log_args(args, run_dir)
     save_loss_plot(losses, str(run_dir / "loss.png"))
     torch.save(model.state_dict(), run_dir / "model.pt")
 
