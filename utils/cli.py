@@ -1,5 +1,7 @@
 import argparse
+import json
 from dataclasses import dataclass
+from pathlib import Path
 
 from utils.model_training import Trainer, NoisePredictionTrainer
 from utils.simulate import Simulator, NoiseModelSimulator, DDPMSimulator
@@ -49,3 +51,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--seed", type=int, default=0)
 
     return p.parse_args(argv)
+
+def log_args(args: argparse.Namespace, log_dir: str | Path, filename: str = "args.json") -> Path:
+    """Write the parsed argparse arguments to a JSON file in the given log folder."""
+    log_dir = Path(log_dir)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    path = log_dir / filename
+    with open(path, "w") as f:
+        json.dump(vars(args), f, indent=2)
+    return path
