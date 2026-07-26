@@ -124,3 +124,47 @@ class DDPMSimulator(Simulator):
         noise_model_weight = (beta / (torch.sqrt(1 - alpha_bar)))
         diffusion_weight = torch.sqrt(beta)
         return drift_weight, noise_model_weight, diffusion_weight
+
+
+class DDIMSimulator(Simulator):
+
+    def __init__(self, diffusion_coef: float, stride: int, noise_schedule: DDPMNoiseScheduler):
+        self.diffusion_coef = diffusion_coef
+        self.stride = stride
+        self.noise_schedule = noise_schedule
+
+    @classmethod
+    def from_args(cls, args, noise_scheduler: NoiseScheduler) -> "DDPMSimulator":
+        return cls(diffusion_coef = args.diffusion_coef, stride = args.stride, noise_schedule=noise_scheduler)
+
+    @torch.no_grad()
+    def simulate(
+            self,
+            X0: Tensor,
+            model: Module,
+        ) -> Tensor:
+        # DDPM takes exactly one reverse step per schedule entry, so T is the source of truth. 
+        T = self.noise_schedule.T
+        indices = list(range(T - 1, 0, -self.stride)) + [0]
+        next_indices = indices[1:] + [None]
+        Xt = X0.clone()
+        trajectory = [Xt.clone()]
+        
+        for idx, prev_idx in zip(indices, next_indices):
+            # final iter has 0 noise injection
+            z = torch.zeros_like(Xt) if idx == 0 else torch.randn_like(Xt)
+
+            # match index i to t
+            t = torch.full((Xt.size(0), Xt.size(1), 1), self.noise_schedule.index_to_t(idx))
+            noise_estimate = model(Xt, t)
+
+            alpha_bar_t = self.noise_schedule.alpha_bar[idx]
+            alpha_bar_t_min_1 = torch.ones_like(alpha_bar_t) if prev_idx is None else self.noise_schedule.alpha_bar[prev_idx]
+            sigma_t = self.diffusion_coef * torch.sqrt((1 - alpha_bar_t_min_1)/(1-alpha_bar_t))*torch.sqrt((1 - alpha_bar_t/alpha_bar_t_min_1))
+
+            X0_hat = (Xt - torch.sqrt(1 - alpha_bar_t) * noise_estimate) / torch.sqrt(alpha_bar_t)
+            Xt = torch.sqrt(alpha_bar_t_min_1) * X0_hat + torch.sqrt(1 - alpha_bar_t_min_1 - sigma_t**2) * noise_estimate + sigma_t * z
+
+            trajectory.append(Xt.clone())
+        return torch.stack(trajectory)
+
