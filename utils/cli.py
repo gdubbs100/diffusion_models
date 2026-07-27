@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from utils.model_training import Trainer, NoisePredictionTrainer
-from utils.simulate import Simulator, NoiseModelSimulator, DDPMSimulator
+from utils.simulate import Simulator, NoiseModelSimulator, DDPMSimulator, DDIMSimulator
 from utils.noise_scheduler import NoiseScheduler, LinearNoiseScheduler, DDPMNoiseScheduler
 
 @dataclass
@@ -20,7 +20,8 @@ class ModelSpec:
 ## up as a --model choice automatically.
 MODEL_REGISTRY: dict[str, ModelSpec] = {
     "noise": ModelSpec(NoisePredictionTrainer, NoiseModelSimulator, LinearNoiseScheduler),
-    "ddpm": ModelSpec(NoisePredictionTrainer , DDPMSimulator, DDPMNoiseScheduler)
+    "ddpm": ModelSpec(NoisePredictionTrainer , DDPMSimulator, DDPMNoiseScheduler),
+    "ddim": ModelSpec(NoisePredictionTrainer , DDIMSimulator, DDPMNoiseScheduler)
     ## "velocity": ModelSpec(VelocityTrainer, velocity_to_velocity),
     ## "sample":   ModelSpec(SamplePredictionTrainer, sample_to_velocity),
     ## "score":    ModelSpec(ScoreTrainer, score_to_velocity),  # see notes in those two files
@@ -49,6 +50,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ## logging
     p.add_argument("--out-dir", default="runs", help="where run folders are written")
     p.add_argument("--seed", type=int, default=0)
+
+    ## DDIM simulator params
+    p.add_argument("--diffusion_coef", default=0.0, type=float, help="Diffusion coefficient for DDIM - 0.0 indicates deterministic, 1.0 is DDPM")
+    p.add_argument("--stride", default = 1, type=int, help="subsamples sim-steps from DDPM noise schedule for faster sampling")
 
     return p.parse_args(argv)
 
